@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/agent-completion/browser-action-request.schema.json",
+  "title": "Verified Aside browser action request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "action_type",
+    "url",
+    "http_method",
+    "browser_target",
+    "interaction_target",
+    "payload",
+    "side_effect_classification",
+    "active_identity",
+    "timestamp",
+    "intent_hash",
+    "executor",
+    "readback"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "mode": {"enum": ["research_readonly", "draft_preview", "approved_execution"]},
+    "action_type": {
+      "enum": [
+        "list_tabs", "navigate", "inspect_page", "screenshot", "download", "draft_preview",
+        "click", "fill", "submit", "post", "send", "payment", "settings_change", "upload",
+        "credential_entry", "file_execution"
+      ]
+    },
+    "url": {"type": "string", "maxLength": 4096},
+    "http_method": {"enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+    "browser_target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tab_id": {"type": ["string", "null"], "maxLength": 132},
+        "open_new": {"type": "boolean"}
+      }
+    },
+    "interaction_target": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["selector", "description"],
+          "properties": {
+            "selector": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "description": {"type": "string", "maxLength": 500}
+          }
+        }
+      ]
+    },
+    "payload": {"type": "object"},
+    "side_effect_classification": {"enum": ["read_only", "preview_only", "external_write"]},
+    "active_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["aside_account"],
+      "properties": {"aside_account": {"type": "string", "minLength": 1, "maxLength": 100}}
+    },
+    "timestamp": {"type": "string", "format": "date-time"},
+    "intent_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "approval_token": {"type": "string", "minLength": 40, "maxLength": 100},
+    "executor": {"const": "controlled_aside_repl"},
+    "readback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url_regex": {"type": "string", "maxLength": 1000},
+        "title_regex": {"type": "string", "maxLength": 1000},
+        "contains": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 1000},
+            {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 1000}}
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+build/
+*.egg-info/
+*.sqlite
+*.sqlite3
+*.db
+*.log
+ledger.jsonl.lock
+.DS_Store
+.a2b-mutation-inflight.json
+.a2b-mutation-inflight.json

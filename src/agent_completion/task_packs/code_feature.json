@@ -1,0 +1,7 @@
+{
+  "task_class": "code_feature",
+  "required_gates": ["requirements_coverage", "task_verification", "final_report"],
+  "evidence": ["reproduction_or_contract_test", "targeted_tests", "regression_checks", "build_or_smoke", "diff_review"],
+  "stale_after": ["code_mutation", "dependency_change", "environment_change"],
+  "independent_review_when": ["high_risk", "cross_module", "production", "repeated_failure"]
+}

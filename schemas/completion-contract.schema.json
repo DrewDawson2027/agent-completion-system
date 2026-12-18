@@ -1,0 +1,535 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://drew.local/agent-completion/completion-contract.schema.json",
+  "title": "CompletionContract",
+  "$comment": "Task-consent grants and attempts are schema-v3 authoritative SQLite records outside this per-contract projection; reusable definitions below document continuation causality, the kernel-owned Git base policy, and attempt lifecycle. Action transactions remain per-contract and are never authorized by task consent.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "revision",
+    "contract_id",
+    "harness",
+    "session_id_hash",
+    "task_class",
+    "risk_tier",
+    "requirements",
+    "gates",
+    "task_pack",
+    "loop",
+    "evidence_records",
+    "action_transactions",
+    "receipts",
+    "worker_receipts",
+    "quality",
+    "status"
+  ],
+  "properties": {
+    "schema_version": {"const": 2},
+    "revision": {"type": "integer", "minimum": 0},
+    "contract_id": {"type": "string", "minLength": 1},
+    "harness": {"type": "string", "minLength": 1},
+    "session_id_hash": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "turn_id_hash": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "task_consent_approval_intent": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/task_consent_intent"}
+      ]
+    },
+    "task_consent_continuation_intent": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/task_consent_continuation_authority"}
+      ]
+    },
+    "task_class": {"type": "string", "minLength": 1},
+    "risk_tier": {"enum": ["low", "medium", "high"]},
+    "status": {
+      "$comment": "active is the only live value; the rest are resolutions an archived contract must carry. suspended/superseded/detached were already being written by the kernel and were not declared here, so 775 of 2969 live history records failed this schema on a value the kernel itself chose.",
+      "enum": ["active", "closed", "suspended", "superseded", "detached"]
+    },
+    "lifecycle_resolution": {"type": ["string", "null"]},
+    "completion_certified": {"type": "boolean"},
+    "suspended_at": {"type": ["string", "null"]},
+    "terminal_state": {
+      "type": ["string", "null"],
+      "enum": [null, "success", "clean_no_op", "approval_required", "blocked", "no_progress", "exhausted", "failed"]
+    },
+    "requirements": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/requirement"}
+    },
+    "gates": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/gate"}
+    },
+    "quality": {"type": "object"},
+    "task_pack": {"type": "object"},
+    "loop": {"type": "object"},
+    "authorizations": {"type": "array"},
+    "action_transactions": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/action_transaction"}
+    },
+    "receipts": {"type": "array"},
+    "worker_receipts": {"type": "array"},
+    "evidence_records": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/evidence"}
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "An archived contract that did not close must say it was never certified. terminal_state is left alone on purpose: it is the run's CLAIM, and completion_certified is the adjudication. Expressible here only because the two are siblings on one object.",
+      "if": {
+        "properties": {"status": {"enum": ["suspended", "superseded", "detached"]}},
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {"completion_certified": {"const": false}},
+        "required": ["completion_certified"]
+      }
+    },
+    {
+      "$comment": "The other half, so the field is total and an absent flag stops meaning 'probably certified'. Every close path now states it outright.",
+      "if": {
+        "properties": {"status": {"const": "closed"}},
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {"completion_certified": {"const": true}},
+        "required": ["completion_certified"]
+      }
+    }
+  ],
+  "$defs": {
+    "git_base_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "canonical_project_identity_sha256",
+        "repository_common_dir_sha256",
+        "object_directory_sha256",
+        "object_directory_identity_sha256",
+        "object_store_config_sha256",
+        "object_store_topology_sha256",
+        "canonical_ref",
+        "anchor_commit",
+        "anchor_tree",
+        "required_merge_base",
+        "ancestry_rule",
+        "max_behind",
+        "reject_replace_refs",
+        "reject_grafts",
+        "reject_shallow_repository",
+        "reject_object_environment",
+        "reject_object_alternates",
+        "reject_promisor_objects",
+        "require_bound_worktree_topology"
+      ],
+      "properties": {
+        "schema_version": {"const": 2},
+        "canonical_project_identity_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "repository_common_dir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "object_directory_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "object_directory_identity_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "object_store_config_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "object_store_topology_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "canonical_ref": {"type": "string", "pattern": "^refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]*$"},
+        "anchor_commit": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "anchor_tree": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "required_merge_base": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "ancestry_rule": {"const": "anchor_descendant_only"},
+        "max_behind": {"const": 0},
+        "reject_replace_refs": {"const": true},
+        "reject_grafts": {"const": true},
+        "reject_shallow_repository": {"const": true},
+        "reject_object_environment": {"const": true},
+        "reject_object_alternates": {"const": true},
+        "reject_promisor_objects": {"const": true},
+        "require_bound_worktree_topology": {"const": true}
+      }
+    },
+    "task_attempt_authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {"state": {"const": "registered"}},
+            "required": ["state"]
+          },
+          "then": {
+            "properties": {
+              "revision": {"const": 0},
+              "finished_at": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {"revision": {"minimum": 1}}
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": ["completed", "failed", "blocked", "cancelled"]
+              }
+            },
+            "required": ["state"]
+          },
+          "then": {
+            "properties": {
+              "finished_at": {"type": "string", "format": "date-time"}
+            }
+          },
+          "else": {
+            "properties": {"finished_at": {"type": "null"}}
+          }
+        }
+      ],
+      "required": [
+        "schema_version",
+        "attempt_id",
+        "grant_id",
+        "logical_task_id",
+        "scope_sha256",
+        "continuation_contract_id",
+        "continuation_prompt_hash",
+        "control_plane_task_id_sha256",
+        "worker_runtime_id_sha256",
+        "attempt_number",
+        "worker_generation",
+        "chat_or_context_generation",
+        "role",
+        "model",
+        "effort",
+        "worktree_path_sha256",
+        "branch_sha256",
+        "base_commit",
+        "base_tree",
+        "git_base_policy_id",
+        "git_base_policy_sha256",
+        "checkout_verification_sha256",
+        "grant_revision_at_registration",
+        "continuation_issued_sequence",
+        "continuation_binding_sha256",
+        "state",
+        "revision",
+        "created_at",
+        "updated_at",
+        "finished_at"
+      ],
+      "properties": {
+        "schema_version": {"const": 3},
+        "attempt_id": {"type": "string", "pattern": "^T[a-f0-9]{16}$"},
+        "grant_id": {"type": "string", "pattern": "^G[a-f0-9]{16}$"},
+        "logical_task_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"},
+        "scope_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "continuation_contract_id": {"type": "string", "minLength": 1},
+        "continuation_prompt_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "control_plane_task_id_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "worker_runtime_id_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "attempt_number": {"type": "integer", "minimum": 1},
+        "worker_generation": {"type": "integer", "minimum": 0},
+        "chat_or_context_generation": {"type": "integer", "minimum": 0},
+        "role": {"type": "string", "minLength": 1},
+        "model": {"type": "string", "minLength": 1},
+        "effort": {"type": "string", "minLength": 1},
+        "worktree_path_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "branch_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "base_commit": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "base_tree": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "git_base_policy_id": {"type": "string", "pattern": "^P[a-f0-9]{16}$"},
+        "git_base_policy_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "checkout_verification_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "grant_revision_at_registration": {"type": "integer", "minimum": 0},
+        "continuation_issued_sequence": {"type": "integer", "minimum": 1},
+        "continuation_binding_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "state": {"enum": ["registered", "running", "completed", "failed", "blocked", "cancelled"]},
+        "revision": {"type": "integer", "minimum": 0},
+        "created_at": {"type": "string", "format": "date-time"},
+        "updated_at": {"type": "string", "format": "date-time"},
+        "finished_at": {"type": ["string", "null"], "format": "date-time"}
+      }
+    },
+    "task_consent_intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logical_task_id", "scope_sha256"],
+      "properties": {
+        "logical_task_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+        },
+        "scope_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "task_consent_continuation_authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logical_task_id",
+        "scope_sha256",
+        "grant_id",
+        "grant_revision",
+        "grant_nonce",
+        "grant_created_at",
+        "grant_issued_sequence",
+        "origin_contract_id",
+        "origin_prompt_hash",
+        "approval_evidence_id",
+        "origin_approval_evidence_sha256",
+        "git_base_policy_id",
+        "git_base_policy_sha256",
+        "continuation_contract_id",
+        "continuation_prompt_hash",
+        "continuation_created_at",
+        "continuation_issued_sequence",
+        "continuation_binding_sha256"
+      ],
+      "properties": {
+        "logical_task_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"},
+        "scope_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "grant_id": {"type": "string", "pattern": "^G[a-f0-9]{16}$"},
+        "grant_revision": {"type": "integer", "minimum": 0},
+        "grant_nonce": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+        "grant_created_at": {"type": "string", "format": "date-time"},
+        "grant_issued_sequence": {"type": "integer", "minimum": 1},
+        "origin_contract_id": {"type": "string", "minLength": 1},
+        "origin_prompt_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "approval_evidence_id": {"type": "string", "pattern": "^E[0-9]{4,}$"},
+        "origin_approval_evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "git_base_policy_id": {"type": "string", "pattern": "^P[a-f0-9]{16}$"},
+        "git_base_policy_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "continuation_contract_id": {"type": "string", "minLength": 1},
+        "continuation_prompt_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "continuation_created_at": {"type": "string", "format": "date-time"},
+        "continuation_issued_sequence": {"type": "integer", "minimum": 1},
+        "continuation_binding_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "required": ["id", "source_text", "normalized_intent", "mandatory", "status", "evidence_links", "amendments"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^R[0-9]{3,}$"},
+        "source_text": {"type": "string"},
+        "normalized_intent": {"type": "string", "minLength": 1},
+        "mandatory": {"type": "boolean"},
+        "status": {"enum": ["unproven", "completed", "verified", "failed", "deferred", "blocked", "approval_required", "explicitly_removed_by_drew"]},
+        "evidence_links": {"type": "array", "items": {"type": "string"}},
+        "amendments": {"type": "array"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["id", "kind", "target_id", "actor_id", "independent", "recorded_at", "evidence", "scope"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^E[0-9]{4,}$"},
+        "kind": {"type": "string"},
+        "target_id": {"type": "string"},
+        "actor_id": {"type": "string"},
+        "independent": {"type": "boolean"},
+        "recorded_at": {"type": "string"},
+        "evidence": {"type": "string"},
+        "command": {"type": ["string", "null"]},
+        "cwd_hash": {"type": ["string", "null"]},
+        "scope": {"enum": ["targeted", "full", "external"]},
+        "artifact_hash": {"type": ["string", "null"]},
+        "exit_status": {"type": ["integer", "null"]}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["id", "description", "hard", "status", "evidence_links"],
+      "properties": {
+        "id": {"type": "string"},
+        "description": {"type": "string"},
+        "hard": {"type": "boolean"},
+        "status": {"enum": ["unproven", "passed", "failed", "not_applicable"]},
+        "evidence_links": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "action_transaction": {
+      "$comment": "New logical-effect and lease fields are optional for legacy replay. The kernel upgrades active records fail closed before an execution or retry.",
+      "type": "object",
+      "properties": {
+        "transaction_id": {"type": "string", "pattern": "^A[a-f0-9]{16}$"},
+        "action_type": {"type": "string", "minLength": 1},
+        "channel": {"type": "string", "minLength": 1},
+        "active_identity_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "target_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "payload_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "expected_readback_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "logical_effect_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "logical_task_id": {"type": ["string", "null"]},
+        "idempotency_contract": {
+          "enum": [null, "provider_enforced_exact_key"]
+        },
+        "idempotency_key_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "enum": [
+            "identity_asserted_previewed",
+            "authorized",
+            "authorized_pending_execution",
+            "executed_pending_readback",
+            "execution_failed",
+            "execution_uncertain",
+            "readback_mismatch",
+            "receipt_mismatch",
+            "expired",
+            "verified",
+            "superseded"
+          ]
+        },
+        "execution_leases": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/action_execution_lease"}
+        },
+        "execution_attempts": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/action_execution_attempt"}
+        },
+        "retry_evidence": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/action_retry_evidence"}
+        }
+      }
+    },
+    "action_execution_lease": {
+      "type": "object",
+      "required": ["lease_id", "issued_at", "basis", "consumed_at", "cancelled_at"],
+      "properties": {
+        "lease_id": {"type": "string", "pattern": "^L[a-f0-9]{16}$"},
+        "issued_at": {"type": "string"},
+        "basis": {
+          "enum": [
+            "single_use_user_approval",
+            "legacy_consumed_authorization",
+            "independently_confirmed_non_occurrence",
+            "provider_idempotent_resume"
+          ]
+        },
+        "evidence_id": {"type": ["string", "null"]},
+        "claimed_at": {"type": ["string", "null"]},
+        "execution_token_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "consumed_at": {"type": ["string", "null"]},
+        "cancelled_at": {"type": ["string", "null"]}
+      }
+    },
+    "action_execution_attempt": {
+      "type": "object",
+      "required": ["lease_id", "result_hash", "executed_at", "outcome"],
+      "properties": {
+        "lease_id": {"type": "string", "pattern": "^L[a-f0-9]{16}$"},
+        "result_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "executed_at": {"type": "string"},
+        "outcome": {"enum": ["succeeded", "failed", "uncertain"]},
+        "execution_token_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "action_retry_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "basis",
+        "evidence_id",
+        "verifier_id",
+        "source_id",
+        "request_sha256",
+        "transaction_id",
+        "logical_effect_sha256",
+        "payload_sha256",
+        "prior_lease_id",
+        "prior_execution_attempt_sha256",
+        "prior_executed_at",
+        "idempotency_contract",
+        "idempotency_key_sha256",
+        "observed_at",
+        "conclusion",
+        "readback_sha256",
+        "recorded_at"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "basis": {
+          "enum": [
+            "independently_confirmed_non_occurrence",
+            "provider_idempotent_resume"
+          ]
+        },
+        "evidence_id": {"type": "string"},
+        "verifier_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+        },
+        "request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "transaction_id": {"type": "string", "pattern": "^A[a-f0-9]{16}$"},
+        "logical_effect_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "payload_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "prior_lease_id": {"type": "string", "pattern": "^L[a-f0-9]{16}$"},
+        "prior_execution_attempt_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "prior_executed_at": {"type": "string"},
+        "idempotency_contract": {
+          "enum": [null, "provider_enforced_exact_key"]
+        },
+        "idempotency_key_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "observed_at": {"type": "string"},
+        "conclusion": {
+          "enum": ["effect_did_not_occur", "provider_will_deduplicate"]
+        },
+        "readback_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "recorded_at": {"type": "string"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"basis": {"const": "provider_idempotent_resume"}},
+            "required": ["basis"]
+          },
+          "then": {
+            "properties": {
+              "conclusion": {"const": "provider_will_deduplicate"},
+              "idempotency_contract": {"const": "provider_enforced_exact_key"},
+              "idempotency_key_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          },
+          "else": {
+            "properties": {"conclusion": {"const": "effect_did_not_occur"}}
+          }
+        }
+      ]
+    }
+  }
+}

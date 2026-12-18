@@ -1,0 +1,7 @@
+{
+  "task_class": "agent_runtime",
+  "required_gates": ["requirements_coverage", "task_verification", "live_runtime_proof", "final_report"],
+  "evidence": ["config_parse", "hook_load", "fixture_contract_test", "live_canary", "secret_scan", "rollback_proof", "new_session_load"],
+  "stale_after": ["hook_change", "config_change", "runtime_upgrade", "model_change"],
+  "independent_review_when": ["global_runtime", "security", "release"]
+}

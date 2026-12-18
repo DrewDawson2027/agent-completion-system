@@ -1,0 +1,7 @@
+{
+  "task_class": "external_action",
+  "required_gates": ["requirements_coverage", "task_verification", "external_outcome", "final_report"],
+  "evidence": ["exact_user_approval", "connector_sourced_identity_assertion", "preview_payload_hash", "single_use_authorization", "tool_result", "external_state_readback_hash", "rollback_or_receipt", "dedupe_check"],
+  "stale_after": ["message_change", "recipient_change", "target_state_change"],
+  "independent_review_when": ["financial", "production", "credential", "destructive"]
+}

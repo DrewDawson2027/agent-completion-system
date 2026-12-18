@@ -1,0 +1,7 @@
+{
+  "task_class": "general",
+  "required_gates": ["requirements_coverage", "task_verification", "final_report"],
+  "evidence": ["source requirement readback", "fresh task-specific check", "ledger-generated completion report"],
+  "stale_after": ["answer mutation", "source change", "scope change"],
+  "independent_review_when": ["high_risk", "high_stakes"]
+}

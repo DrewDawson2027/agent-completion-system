@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-completion-system"
+version = "0.1.0"
+description = "Cross-harness verified-completion contracts and runtime gates"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.0.2",
+  "ruff==0.15.2",
+]
+
+[project.scripts]
+agent-completion = "agent_completion.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agent_completion = ["task_packs/*.json"]
+
+[tool.ruff]
+extend-exclude = ["backups", ".venv"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

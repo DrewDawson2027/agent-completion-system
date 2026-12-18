@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "project_id": "agent-completion-system",
+  "source_authority": "~/agent-completion-system",
+  "superseded_sources": [],
+  "entrypoints": [
+    "AGENTS.md",
+    "README.md",
+    "ARCHITECTURE.md",
+    "REVIEW.md",
+    "CONTRIBUTING.md",
+    "pyproject.toml"
+  ],
+  "safe_commands": {
+    "bootstrap": "python3 --version",
+    "test": "python3 -B -m pytest -q -p no:cacheprovider",
+    "lint": "ruff check .",
+    "shell_check": "make shell-check",
+    "verify": "make release-verify",
+    "doctor": "PYTHONPATH=src python3 -B -m agent_completion.cli doctor"
+  },
+  "effect_classes": {
+    "read_only": [
+      "python3 --version",
+      "ruff check .",
+      "PYTHONPATH=src python3 -B -m agent_completion.cli doctor"
+    ],
+    "local_write": [
+      "python3 -B -m pytest -q -p no:cacheprovider",
+      "make shell-check",
+      "make release-verify"
+    ],
+    "authenticated": [],
+    "usage_consuming": [],
+    "production": [],
+    "destructive": []
+  },
+  "generated_surfaces": [],
+  "runtime_surfaces": [
+    {
+      "path": "/Users/you/.agent-completion/runtime/src/agent_completion/adapters/codex.py",
+      "source": "src/agent_completion/adapters/codex.py",
+      "mode": "copy"
+    },
+    {
+      "path": "/Users/you/.agent-completion/runtime/scripts/health-monitor.py",
+      "source": "scripts/health-monitor.py",
+      "mode": "copy"
+    }
+  ],
+  "approval_policy": "Source edits and offline verification are local. Runtime installation, baselining, queue disposition changes, external actions, credential rotation, publishing, pushes, and deployments keep their explicit task-scoped approval and ownership boundaries.",
+  "status_command": "PYTHONPATH=src python3 -B -m agent_completion.cli doctor",
+  "verification_command": "make release-verify"
+}

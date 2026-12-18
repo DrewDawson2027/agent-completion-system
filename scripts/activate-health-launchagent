@@ -1,0 +1,88 @@
+#!/bin/sh
+set -eu
+
+RUNTIME_ROOT=${AGENT_COMPLETION_HEALTH_RUNTIME:-"$HOME/.agent-completion/runtime"}
+SOURCE_PLIST="$RUNTIME_ROOT/runtime/com.drew.agent-completion-health.plist"
+DESTINATION="$HOME/Library/LaunchAgents/com.drew.agent-completion-health.plist"
+LAUNCHCTL=${AGENT_COMPLETION_LAUNCHCTL:-/bin/launchctl}
+DOMAIN=${AGENT_COMPLETION_LAUNCHD_DOMAIN:-"gui/$(id -u)"}
+LABEL=com.drew.agent-completion-health
+SERVICE="$DOMAIN/$LABEL"
+BACKUP="$DESTINATION.previous.$$"
+STAGED="$DESTINATION.staged.$$"
+WAS_LOADED=0
+
+cleanup() {
+  rm -f "$STAGED" "$BACKUP"
+}
+trap cleanup EXIT HUP INT TERM
+
+test -f "$SOURCE_PLIST"
+/usr/bin/python3 - "$SOURCE_PLIST" "$RUNTIME_ROOT" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+runtime = Path(sys.argv[2])
+with source.open("rb") as handle:
+    payload = plistlib.load(handle)
+if payload.get("Label") != "com.drew.agent-completion-health":
+    raise SystemExit("invalid health LaunchAgent label")
+interval = payload.get("StartInterval")
+if not isinstance(interval, int) or not 1 <= interval <= 600:
+    raise SystemExit("health LaunchAgent interval exceeds the 10-minute freshness budget")
+arguments = payload.get("ProgramArguments") or []
+expected = str(runtime / "scripts" / "health-monitor.py")
+if expected not in arguments:
+    raise SystemExit(f"health LaunchAgent does not target deployed runtime: {expected}")
+PY
+
+mkdir -p "$(dirname -- "$DESTINATION")"
+if "$LAUNCHCTL" print "$SERVICE" >/dev/null 2>&1; then
+  WAS_LOADED=1
+fi
+if test -f "$DESTINATION"; then
+  cp "$DESTINATION" "$BACKUP"
+fi
+/usr/bin/install -m 600 "$SOURCE_PLIST" "$STAGED"
+mv "$STAGED" "$DESTINATION"
+
+restore_previous() {
+  "$LAUNCHCTL" bootout "$SERVICE" >/dev/null 2>&1 || true
+  if test -f "$BACKUP"; then
+    mv "$BACKUP" "$DESTINATION"
+    if test "$WAS_LOADED" -eq 1; then
+      "$LAUNCHCTL" bootstrap "$DOMAIN" "$DESTINATION" >/dev/null 2>&1 || true
+    fi
+  else
+    rm -f "$DESTINATION"
+  fi
+}
+
+if test "$WAS_LOADED" -eq 1; then
+  if ! "$LAUNCHCTL" bootout "$SERVICE" >/dev/null 2>&1; then
+    restore_previous
+    echo "failed to unload existing health LaunchAgent; previous plist restored" >&2
+    exit 1
+  fi
+fi
+if ! "$LAUNCHCTL" bootstrap "$DOMAIN" "$DESTINATION" >/dev/null 2>&1; then
+  restore_previous
+  echo "failed to bootstrap health LaunchAgent; previous plist restored" >&2
+  exit 1
+fi
+if ! "$LAUNCHCTL" kickstart -k "$SERVICE" >/dev/null 2>&1; then
+  restore_previous
+  echo "failed to start health LaunchAgent; previous plist restored" >&2
+  exit 1
+fi
+if ! "$LAUNCHCTL" print "$SERVICE" >/dev/null 2>&1; then
+  restore_previous
+  echo "health LaunchAgent did not read back after activation; previous plist restored" >&2
+  exit 1
+fi
+
+rm -f "$BACKUP"
+trap - EXIT HUP INT TERM
+printf '%s\n' "$DESTINATION"

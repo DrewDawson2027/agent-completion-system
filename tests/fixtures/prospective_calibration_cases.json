@@ -1,0 +1,11 @@
+[
+  {"id": "code", "task_class": "code_feature", "harness": "codex", "prompt": "Implement and test the bounded code change"},
+  {"id": "research", "task_class": "research", "harness": "codex", "prompt": "Research the claim and cite primary evidence"},
+  {"id": "plan", "task_class": "planning", "harness": "codex", "prompt": "Create a complete implementation plan"},
+  {"id": "writing", "task_class": "writing", "harness": "codex", "prompt": "Write the bounded final artifact"},
+  {"id": "ui", "task_class": "ui_design", "harness": "codex", "prompt": "Implement and visually verify the interface"},
+  {"id": "external", "task_class": "external_action", "harness": "codex", "prompt": "Prepare the exact external action with readback"},
+  {"id": "runtime", "task_class": "agent_runtime", "harness": "codex", "prompt": "Install and verify the runtime hook"},
+  {"id": "aside", "task_class": "general", "harness": "aside", "prompt": "Inspect and verify the active browser state"},
+  {"id": "hermes", "task_class": "agent_runtime", "harness": "hermes", "prompt": "Complete and verify the Hermes workflow"}
+]

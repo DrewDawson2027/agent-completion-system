@@ -1,0 +1,7 @@
+{
+  "task_class": "research",
+  "required_gates": ["requirements_coverage", "task_verification", "source_coverage", "final_report"],
+  "evidence": ["current_primary_sources", "claim_source_mapping", "contradiction_handling", "unknowns", "independent_synthesis_review"],
+  "stale_after": ["source_update", "scope_change", "material_contradiction"],
+  "independent_review_when": ["high_stakes", "broad_synthesis", "decision_support"]
+}

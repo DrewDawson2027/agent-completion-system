@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.drew.agent-completion-health</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/you/.agent-completion/runtime/scripts/health-monitor.py</string>
+    <string>--quick</string>
+    <string>--baseline</string>
+    <string>/Users/you/.agent-completion/health/runtime-baseline.json</string>
+    <string>--output</string>
+    <string>/Users/you/.agent-completion/health/latest.json</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/you/.agent-completion/runtime</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/you/.agent-completion/runtime/scripts:/Users/you/.local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>600</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/you/.agent-completion/health/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/you/.agent-completion/health/launchd.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

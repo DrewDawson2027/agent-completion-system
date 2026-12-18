@@ -1,0 +1,273 @@
+#!/bin/sh
+set -eu
+
+SOURCE_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+TARGET_ROOT=${AGENT_COMPLETION_HEALTH_RUNTIME:-"$HOME/.agent-completion/runtime"}
+CODEX_PROMPT_ROUTER="$HOME/.codex/hooks/tool_route_prompt.py"
+CODEX_STOP_ROUTER="$HOME/.codex/hooks/tool_route_stop.py"
+TARGET_PARENT=$(dirname -- "$TARGET_ROOT")
+TARGET_NAME=$(basename -- "$TARGET_ROOT")
+STAGING="$TARGET_PARENT/.${TARGET_NAME}.staging.$$"
+# Every mutation outside the staged tree - the runtime swap, the six
+# ~/.local/bin command symlinks, and the Codex/Claude/Hermes hook entrypoints -
+# is owned by one reversible transaction with a backup manifest and a receipt.
+TRANSACTION="$SOURCE_ROOT/scripts/rollout-transaction.py"
+MODE=install
+SCOPE=full
+
+usage() {
+  printf '%s\n' "usage: $0 [--check] [--runtime-only]" >&2
+  exit 2
+}
+
+while test "$#" -gt 0; do
+  case $1 in
+    --check)
+      test "$MODE" = install || usage
+      MODE=check
+      ;;
+    --runtime-only)
+      test "$SCOPE" = full || usage
+      SCOPE=runtime-only
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+cleanup() {
+  rm -rf "$STAGING"
+}
+
+resolve_router_enforcer() {
+  launcher=$1
+  implementation_name=$2
+  test -f "$launcher"
+  if grep -Fq 'COMPLETION_SRC = HOME / ".agent-completion" / "runtime" / "src"' "$launcher"; then
+    printf '%s\n' "$launcher"
+    return 0
+  fi
+  expected="IMPLEMENTATION = Path(__file__).with_name(\"$implementation_name\")"
+  grep -Fq "$expected" "$launcher"
+  implementation="$(dirname -- "$launcher")/$implementation_name"
+  test -f "$implementation"
+  printf '%s\n' "$implementation"
+}
+
+CODEX_PROMPT_ENFORCER=$(resolve_router_enforcer "$CODEX_PROMPT_ROUTER" tool_route_prompt_impl.py)
+CODEX_STOP_ENFORCER=$(resolve_router_enforcer "$CODEX_STOP_ROUTER" tool_route_stop_impl.py)
+for router in "$CODEX_PROMPT_ENFORCER" "$CODEX_STOP_ENFORCER"; do
+  grep -Fq 'COMPLETION_SRC = HOME / ".agent-completion" / "runtime" / "src"' "$router"
+  if grep -Fq 'Documents" / "Codex" / "agent-completion-system" / "src"' "$router"; then
+    printf '%s\n' "refusing install: Codex composite hook imports the source checkout: $router" >&2
+    exit 1
+  fi
+done
+grep -Fq 'completion_stop_configuration' "$CODEX_STOP_ENFORCER"
+grep -Fq 'AGENT_COMPLETION_ACTIVATION_ID' "$CODEX_STOP_ENFORCER"
+grep -Fq 'completion_prompt_configuration' "$CODEX_PROMPT_ENFORCER"
+grep -Fq 'AGENT_COMPLETION_ACTIVATION_ID' "$CODEX_PROMPT_ENFORCER"
+
+# The deployed runtime is a function of tracked source only. Bytecode caches,
+# tool caches, and local build metadata (a stale egg-info from a pip install in
+# the installing checkout) are not part of the runtime contract: copying them in
+# makes --check report permanent drift the moment that checkout is cleaned, and
+# leaves unreproducible bytes inside the deployed tree.
+rsync_owned() {
+  /usr/bin/rsync \
+    --exclude __pycache__ \
+    --exclude '*.pyc' \
+    --exclude '*.egg-info' \
+    --exclude .pytest_cache \
+    --exclude .ruff_cache \
+    --exclude .DS_Store \
+    "$@"
+}
+
+tree_matches() {
+  source_tree=$1
+  target_tree=$2
+  test -d "$source_tree" && test -d "$target_tree" || return 1
+  tree_inventory=$(rsync_owned -rnic --delete "$source_tree/" "$target_tree/") || return 1
+  tree_delta=$(printf '%s\n' "$tree_inventory" | /usr/bin/awk \
+    '$1 ~ /^>/ || $1 == "*deleting" { print }')
+  test -z "$tree_delta"
+}
+
+link_matches() {
+  link_path=$1
+  expected_target=$2
+  test -L "$link_path" || return 1
+  test "$(readlink "$link_path")" = "$expected_target" || return 1
+  test -f "$expected_target"
+}
+
+capture_link_witnesses() {
+  for entry in aside aside-raw aside-verified hermes hermes-raw hermes-verified; do
+    link_path="$HOME/.local/bin/$entry"
+    if test -L "$link_path"; then
+      identity=$(
+        {
+          printf '%s\n' symlink
+          /usr/bin/stat -f '%Lp:%u:%g' "$link_path"
+          readlink "$link_path"
+        } | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+      )
+    elif test -f "$link_path"; then
+      identity=$(
+        {
+          printf '%s\n' file
+          /usr/bin/stat -f '%Lp:%u:%g' "$link_path"
+          /usr/bin/shasum -a 256 "$link_path"
+        } | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+      )
+    elif test -d "$link_path"; then
+      identity=$(
+        {
+          printf '%s\n' directory
+          /usr/bin/stat -f '%Lp:%u:%g' "$link_path"
+        } | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+      )
+    elif test -e "$link_path"; then
+      identity=$(
+        {
+          printf '%s\n' other
+          /usr/bin/stat -f '%Lp:%u:%g' "$link_path"
+        } | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}'
+      )
+    else
+      identity=$(printf '%s\n' absent | /usr/bin/shasum -a 256 | /usr/bin/awk '{print $1}')
+    fi
+    printf '%s:%s\n' "$entry" "$identity"
+  done
+}
+
+check_installed_state() {
+  check_scope=$1
+  check_failed=0
+  link_witnesses_before=
+  if test "$check_scope" = runtime-only; then
+    link_witnesses_before=$(capture_link_witnesses)
+  fi
+  for path in scripts src schemas task-packs runtime; do
+    if ! tree_matches "$SOURCE_ROOT/$path" "$TARGET_ROOT/$path"; then
+      printf '%s\n' "runtime_tree_drift:$path"
+      check_failed=1
+    fi
+  done
+  if test "$check_scope" = full; then
+    for entry in aside aside-raw aside-verified hermes hermes-raw hermes-verified; do
+      route_name=$entry
+      case $entry in
+        aside) route_name=aside-route ;;
+        hermes) route_name=hermes-route ;;
+      esac
+      if ! link_matches "$HOME/.local/bin/$entry" "$TARGET_ROOT/scripts/$route_name"; then
+        printf '%s\n' "symlink_target_drift:$entry"
+        check_failed=1
+      fi
+    done
+  fi
+  if ! /usr/bin/cmp -s "$TARGET_ROOT/runtime/codex-completion-hook.py" \
+    "$HOME/.codex/hooks/agent_completion_hook.py"; then
+    printf '%s\n' "installed_hook_drift:codex"
+    check_failed=1
+  fi
+  if ! /usr/bin/cmp -s "$TARGET_ROOT/runtime/claude-completion-hook.py" \
+    "$HOME/.claude/hooks/agent-completion-hook.py"; then
+    printf '%s\n' "installed_hook_drift:claude"
+    check_failed=1
+  fi
+  if ! /usr/bin/cmp -s "$TARGET_ROOT/runtime/hermes-completion-hook.py" \
+    "$HOME/.hermes/agent-hooks/completion-kernel.py"; then
+    printf '%s\n' "installed_hook_drift:hermes"
+    check_failed=1
+  fi
+  if test "$check_scope" = runtime-only; then
+    link_witnesses_after=$(capture_link_witnesses)
+    if test "$link_witnesses_before" != "$link_witnesses_after"; then
+      printf '%s\n' "link_witness_drift"
+      check_failed=1
+    fi
+  fi
+  if test "$check_failed" -eq 0; then
+    if test "$check_scope" = runtime-only; then
+      printf '%s\n' '{"mode":"check","mutated":false,"ok":true,"scope":"runtime-only"}'
+    else
+      printf '%s\n' '{"mode":"check","ok":true,"mutated":false}'
+    fi
+    return 0
+  fi
+  if test "$check_scope" = runtime-only; then
+    printf '%s\n' '{"mode":"check","mutated":false,"ok":false,"scope":"runtime-only"}'
+  else
+    printf '%s\n' '{"mode":"check","ok":false,"mutated":false}'
+  fi
+  return 1
+}
+
+if test "$MODE" = check; then
+  check_installed_state "$SCOPE"
+  exit $?
+fi
+
+trap cleanup EXIT HUP INT TERM
+
+mkdir -p "$TARGET_PARENT"
+rm -rf "$STAGING"
+mkdir -p "$STAGING/scripts" "$STAGING/src" "$STAGING/schemas" \
+  "$STAGING/task-packs" "$STAGING/runtime"
+
+for path in scripts src schemas task-packs runtime; do
+  rsync_owned -a "$SOURCE_ROOT/$path/" "$STAGING/$path/"
+  tree_matches "$SOURCE_ROOT/$path" "$STAGING/$path"
+done
+
+find "$STAGING" -type d -exec chmod 700 {} +
+find "$STAGING" -type f -exec chmod 600 {} +
+find "$STAGING/scripts" -type f -exec chmod 700 {} +
+
+for entry in aside-route aside-raw aside-verified hermes-route hermes-raw hermes-verified health-monitor.py activate-health-launchagent rollout-transaction.py; do
+  test -x "$STAGING/scripts/$entry"
+  source_hash=$(/usr/bin/shasum -a 256 "$SOURCE_ROOT/scripts/$entry" | awk '{print $1}')
+  staged_hash=$(/usr/bin/shasum -a 256 "$STAGING/scripts/$entry" | awk '{print $1}')
+  test "$source_hash" = "$staged_hash"
+done
+for entry in agent-completion-cli.py codex-completion-hook.py claude-completion-hook.py hermes-completion-hook.py; do
+  test -f "$STAGING/runtime/$entry"
+  source_hash=$(/usr/bin/shasum -a 256 "$SOURCE_ROOT/runtime/$entry" | awk '{print $1}')
+  staged_hash=$(/usr/bin/shasum -a 256 "$STAGING/runtime/$entry" | awk '{print $1}')
+  test "$source_hash" = "$staged_hash"
+done
+
+# The plan is rendered first and its exact hash is required by the apply, so a
+# runtime tree, symlink, or hook that moves between capture and write is refused
+# instead of overwritten. The apply backs every target up under a 0700 root,
+# replaces atomically, reads every target back, and reverses every completed
+# write in reverse order if any stage fails.
+test -f "$TRANSACTION"
+PLAN_HASH=$(/usr/bin/python3 "$TRANSACTION" --plan --quiet \
+  --scope "$SCOPE" --staging "$STAGING" --target-root "$TARGET_ROOT")
+RECEIPT=$(/usr/bin/python3 "$TRANSACTION" --apply --quiet --plan-hash "$PLAN_HASH" \
+  --scope "$SCOPE" --staging "$STAGING" --target-root "$TARGET_ROOT")
+# Emit the receipt the moment live state has been mutated. Under `set -e` any
+# later gate can exit this script, and the receipt is the operator's only route
+# back; losing the path is a recoverability defect even though the manifest
+# itself stays durable.
+printf '%s\n' "$RECEIPT"
+
+if test "$SCOPE" = runtime-only; then
+  test "$(/usr/bin/python3 "$TRANSACTION" --verify --quiet --receipt "$RECEIPT")" = pass
+fi
+
+# The apply already read every target back. This is the installer's independent
+# check, and a failure here leaves the applied state in place: reverse it with
+# the receipt above.
+check_installed_state "$SCOPE" >/dev/null
+
+# The immediately previous deployed tree remains at "$TARGET_ROOT.previous"; the
+# receipt reverses the whole rollout, including the paths outside the runtime
+# root, without re-running this installer.
+trap - EXIT HUP INT TERM
+
+printf '%s\n' "$TARGET_ROOT"

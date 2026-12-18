@@ -1,0 +1,7 @@
+{
+  "task_class": "ui_design",
+  "required_gates": ["requirements_coverage", "task_verification", "rendered_visual_proof", "final_report"],
+  "evidence": ["exact_reference", "desktop_screenshot", "mobile_screenshot", "interaction_checks", "responsive_states", "accessibility_basics", "rerender_after_fix"],
+  "stale_after": ["ui_mutation", "data_shape_change", "viewport_change"],
+  "independent_review_when": ["final_visual_parity", "production", "high_risk"]
+}

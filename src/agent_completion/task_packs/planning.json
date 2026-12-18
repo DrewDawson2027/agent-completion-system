@@ -1,0 +1,17 @@
+{
+  "task_class": "planning",
+  "required_gates": ["requirements_coverage", "task_verification", "plan_traceability", "final_report"],
+  "evidence": [
+    "sentence-level source requirement ledger",
+    "plan-item and acceptance-test mapping",
+    "dependency and approval-boundary audit",
+    "fresh independent review for high-risk plans"
+  ],
+  "stale_after": ["source_requirement_change", "scope_change", "acceptance_test_change"],
+  "independent_review_when": ["high_risk", "cross_harness", "release"],
+  "forbidden_shortcuts": [
+    "calling a plan complete while a source requirement is unmapped",
+    "using polished prose as proof of execution",
+    "asking the user to discover coverage gaps after delivery"
+  ]
+}

@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+
+READ_ONLY = {"status", "doctor", "version", "logs", "prompt-size"}
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    raw = str(Path(__file__).resolve().with_name("hermes-raw"))
+    verified = str(Path(__file__).resolve().with_name("hermes-verified"))
+    if not argv or any(value in {"-z", "--oneshot"} for value in argv):
+        return subprocess.call([verified, *argv])
+    if argv in (["-h"], ["--help"], ["-V"], ["--version"]):
+        return subprocess.call([raw, *argv])
+    if len(argv) == 1 and argv[0] in READ_ONLY:
+        return subprocess.call([raw, *argv])
+    if argv in (["hooks", "list"], ["hooks", "doctor"]):
+        return subprocess.call([raw, *argv])
+    print(
+        "Interactive or mutating Hermes maintenance is not available through the normal route. "
+        "Use hermes-verified for a bounded prompt or hermes-raw explicitly; the bypass is audit-logged.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

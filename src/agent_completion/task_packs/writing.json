@@ -1,0 +1,7 @@
+{
+  "task_class": "writing",
+  "required_gates": ["requirements_coverage", "task_verification", "final_report"],
+  "evidence": ["required_facts", "voice_constraints", "reference_comparison", "unsupported_claim_check", "accepted_examples"],
+  "stale_after": ["fact_change", "user_wording_change", "audience_change"],
+  "independent_review_when": ["high_stakes", "public_release", "legal_or_financial"]
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Verified harness task manifest",
+  "type": "object",
+  "required": ["schema_version", "harness", "prompt", "assertions"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "harness": {"enum": ["aside", "hermes", "generic", "hosted_chat"]},
+    "prompt": {"type": "string", "minLength": 1},
+    "verify_gates": {"type": "array", "items": {"type": "string"}},
+    "auto_finalize": {"type": "boolean"},
+    "assertions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,80}$"},
+          "type": {"enum": ["file", "command", "aside_browser"]},
+          "required": {"type": "boolean"},
+          "covers": {"type": "array", "maxItems": 0, "deprecated": true},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "contains": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}]},
+          "stdout_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "stdout_contains": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}]}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

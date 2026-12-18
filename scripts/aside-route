@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+
+VALUE_OPTIONS = {"--session", "--account", "-m", "--model", "-p", "--provider", "-s", "--speed", "--effort"}
+
+
+def _first_command(argv: list[str]) -> str | None:
+    index = 0
+    while index < len(argv):
+        value = argv[index]
+        if value in VALUE_OPTIONS:
+            index += 2
+            continue
+        if value.startswith("-"):
+            index += 1
+            continue
+        return value
+    return None
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    raw = str(Path(__file__).resolve().with_name("aside-raw"))
+    verified = str(Path(__file__).resolve().with_name("aside-verified"))
+    command = _first_command(argv)
+    if argv in (["-h"], ["--help"], ["-V"], ["--version"], ["help"]):
+        return subprocess.call([raw, *argv])
+    if argv in (["account", "list"], ["account", "status"]):
+        return subprocess.call([raw, *argv])
+    if command in {"account", "repl", "mcp"} or "--update" in argv:
+        print(
+            "Mutating or unrestricted Aside maintenance is not available through the normal route. "
+            "Use aside-raw explicitly; the bypass is audit-logged.",
+            file=sys.stderr,
+        )
+        return 2
+    return subprocess.call([verified, *argv])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from agent_completion.aside_browser_executor import ControlledAsideExecutor  # noqa: E402
+from agent_completion.browser_policy import (  # noqa: E402
+    ApprovalStore,
+    BrowserMediator,
+    PolicyError,
+    TypedBrowserAction,
+)
+from agent_completion.kernel import CompletionKernel  # noqa: E402
+from agent_completion.manifest import (  # noqa: E402
+    ManifestError,
+    integrate_manifest_results,
+    load_manifest,
+    run_assertions,
+    write_evidence,
+)
+
+
+VALUE_OPTIONS = {"--session", "--account", "-m", "--model", "-p", "--provider", "-s", "--speed", "--effort"}
+
+
+def _split_wrapper_args(argv: list[str]) -> tuple[Path | None, Path | None, list[str]]:
+    manifest: Path | None = None
+    browser_request: Path | None = None
+    native: list[str] = []
+    index = 0
+    while index < len(argv):
+        value = argv[index]
+        if value == "--completion-manifest":
+            if index + 1 >= len(argv):
+                raise ValueError("--completion-manifest requires a path")
+            manifest = Path(argv[index + 1]).expanduser().resolve()
+            index += 2
+            continue
+        if value.startswith("--completion-manifest="):
+            manifest = Path(value.split("=", 1)[1]).expanduser().resolve()
+            index += 1
+            continue
+        if value == "--browser-request":
+            if index + 1 >= len(argv):
+                raise ValueError("--browser-request requires a path")
+            browser_request = Path(argv[index + 1]).expanduser().resolve()
+            index += 2
+            continue
+        if value.startswith("--browser-request="):
+            browser_request = Path(value.split("=", 1)[1]).expanduser().resolve()
+            index += 1
+            continue
+        native.append(value)
+        index += 1
+    if manifest is not None and browser_request is not None:
+        raise ValueError("completion manifest and browser request modes are mutually exclusive")
+    return manifest, browser_request, native
+
+
+def _prompt_from_args(argv: list[str]) -> str:
+    values = list(argv)
+    if values and values[0] == "exec":
+        values = values[1:]
+    prompt_parts: list[str] = []
+    index = 0
+    while index < len(values):
+        value = values[index]
+        if value in VALUE_OPTIONS:
+            index += 2
+            continue
+        if value in {"-h", "--help", "-V", "--version", "--update"}:
+            index += 1
+            continue
+        prompt_parts.append(value)
+        index += 1
+    return " ".join(prompt_parts).strip()
+
+
+def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        raw_path = Path(__file__).resolve().with_name("aside-raw")
+        raw_ready = raw_path.is_file() and os.access(raw_path, os.X_OK)
+        print(json.dumps({
+            "harness": "aside",
+            "wrapper_enforcement": "strict",
+            "native_enforcement": "advisory_only",
+            "native_blocking_finalization_hook": False,
+            "external_state_verification_required": True,
+            "autonomous_agent_execution": "disabled_without_native_pre_action_hook",
+            "mediated_browser_boundary": True,
+            "browser_modes": ["research_readonly", "draft_preview", "approved_execution"],
+            "approved_execution_live": False,
+            "deterministic_readback_only": False,
+            "raw_binary": str(raw_path),
+            "raw_binary_sha256": hashlib.sha256(raw_path.read_bytes()).hexdigest() if raw_ready else None,
+            "raw_binary_ready": raw_ready,
+            "manifest_readback": True,
+        }, sort_keys=True))
+        return 0 if raw_ready else 2
+    if len(sys.argv) == 4 and sys.argv[1] == "--finalize-contract" and sys.argv[3].startswith("--report-file="):
+        contract_id = sys.argv[2]
+        report_path = Path(sys.argv[3].split("=", 1)[1]).expanduser()
+        kernel = CompletionKernel(mode="strict")
+        located = kernel.store.load_by_contract_id(contract_id)
+        if not located or located[1] != "aside" or not report_path.is_file():
+            print("invalid Aside contract or report file", file=sys.stderr)
+            return 2
+        decision = kernel.finalize("aside", located[2], report_path.read_text(encoding="utf-8"))
+        print(json.dumps(decision.to_dict(), sort_keys=True))
+        return 0 if decision.allowed else 2
+    try:
+        manifest_path, browser_request_path, native_args = _split_wrapper_args(sys.argv[1:])
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if not native_args and manifest_path is None and browser_request_path is None:
+        print(
+            "usage: aside-verified [--browser-request path.json | --completion-manifest path.json] "
+            "[exec-options] <prompt>",
+            file=sys.stderr,
+        )
+        return 2
+    if browser_request_path is not None:
+        if native_args:
+            print("Aside browser request mode does not accept autonomous exec arguments", file=sys.stderr)
+            return 2
+        try:
+            raw_request = json.loads(browser_request_path.read_text(encoding="utf-8"))
+            action = TypedBrowserAction.from_dict(raw_request)
+            state_root = Path(os.environ.get("AGENT_COMPLETION_STATE_DIR", Path.home() / ".agent-completion"))
+            policy_root = state_root / "browser-policy"
+            vendor_binary = Path.home() / ".local/bin/aside-vendor"
+            executor = ControlledAsideExecutor(vendor_binary, state_root / "evidence/browser")
+            mediator = BrowserMediator(
+                executor,
+                ApprovalStore(policy_root / "approvals.sqlite3"),
+                audit_path=policy_root / "events.jsonl",
+            )
+            receipt = mediator.execute(action)
+        except (OSError, json.JSONDecodeError, PolicyError) as exc:
+            print(f"verified browser request blocked: {str(exc)[:300]}", file=sys.stderr)
+            return 2
+        summary = {
+            key: receipt[key]
+            for key in (
+                "schema_version", "intent_hash", "mode", "action_type", "readback_complete",
+                "evidence_sha256", "receipt_path", "extract_path", "screenshot_path", "download_path",
+            )
+            if key in receipt
+        }
+        print(json.dumps(summary, sort_keys=True, separators=(",", ":")))
+        print("[verified browser readback passed]", file=sys.stderr)
+        return 0
+    try:
+        manifest = load_manifest(manifest_path, "aside") if manifest_path else None
+    except (ManifestError, json.JSONDecodeError) as exc:
+        print(f"invalid completion manifest: {exc}", file=sys.stderr)
+        return 2
+    prompt = manifest["prompt"] if manifest else _prompt_from_args(native_args)
+    if not prompt:
+        print("Aside verified execution requires a non-empty prompt", file=sys.stderr)
+        return 2
+    session_id = str(uuid.uuid4())
+    kernel = CompletionKernel(mode="strict")
+    contract = kernel.start(harness="aside", session_id=session_id, prompt=prompt)
+    raw_bin = str(Path(__file__).resolve().with_name("aside-raw"))
+    if manifest is None:
+        kernel.store.event(contract, "aside_autonomous_execution_blocked")
+        print(
+            "Aside autonomous agent execution is unavailable through the verified route because the installed "
+            "vendor has no blockable pre-action hook. Use a completion manifest for deterministic read-only "
+            "browser assertions, or use aside-raw explicitly for non-verified execution; the bypass is audit-logged.",
+            file=sys.stderr,
+        )
+        return 2
+    if native_args:
+        kernel.store.event(contract, "aside_manifest_native_execution_blocked")
+        print("Aside manifest mode does not accept autonomous exec arguments", file=sys.stderr)
+        return 2
+    results = run_assertions(manifest, raw_aside_bin=raw_bin)
+    evidence_path = write_evidence(kernel.store.root, contract["contract_id"], manifest, results)
+    kernel.store.event(
+        contract,
+        "manifest_readback_finished",
+        passed=all(item["passed"] for item in results if item["required"]),
+        assertion_count=len(results),
+        evidence_hash=hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
+    )
+    if not all(item["passed"] for item in results if item["required"]):
+        print(f"\n[verification failed] evidence=file:{evidence_path}", file=sys.stderr)
+        return 2
+    print(f"\n[readback passed] evidence=file:{evidence_path}", file=sys.stderr)
+    try:
+        integrated = integrate_manifest_results(
+            kernel,
+            harness="aside",
+            session_id=session_id,
+            contract_id=contract["contract_id"],
+            manifest=manifest,
+            results=results,
+            evidence_path=evidence_path,
+        )
+    except ManifestError as exc:
+        print(f"[manifest integration failed] {exc}", file=sys.stderr)
+        return 2
+    print(f"[coverage report] file:{integrated['report']}", file=sys.stderr)
+    if integrated["closed"]:
+        print(f"[verified completion] contract={contract['contract_id']}", file=sys.stderr)
+        return 0
+    print(
+        f"\n[verification required] contract={contract['contract_id']} session-key={session_id}. "
+        "Aside process success is not browser-state proof; record evidence, then run "
+        f"`aside-verified --finalize-contract {contract['contract_id']} --report-file=/absolute/report.md`.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
