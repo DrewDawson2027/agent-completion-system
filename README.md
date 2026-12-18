@@ -91,7 +91,7 @@ Adapters cover Codex (primary), Claude Code, Hermes and Aside, each through that
 
 | Surface | Result |
 | --- | --- |
-| Test suite (`make test`) | `488 passed, 2 skipped`, 325 subtests |
+| Test suite (`make test`) | `488 passed, 2 skipped` on an installed host; 5 host-integration tests skip on clean CI |
 | Contracts written on my own work since July 2026 | `7,502` |
 | Requirements tracked | `585,899` |
 | "Done" claims rejected for missing evidence | `7,056` |

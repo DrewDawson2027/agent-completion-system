@@ -49,6 +49,14 @@ def load_monitor():
     return module
 
 
+# These tests read the live Codex hook files of a machine where the runtime is
+# installed (scripts/install-health-runtime). On a clean CI runner they skip.
+CODEX_HOOKS_INSTALLED = (Path.home() / ".codex" / "hooks" / "tool_route_prompt.py").exists()
+needs_installed_host = unittest.skipUnless(
+    CODEX_HOOKS_INSTALLED, "host integration: needs installed Codex hooks"
+)
+
+
 class HealthTests(unittest.TestCase):
     def test_launchagent_schedule_stays_inside_readiness_freshness_budget(self) -> None:
         plist_path = ROOT / "runtime" / "com.drew.agent-completion-health.plist"
@@ -200,6 +208,7 @@ class HealthTests(unittest.TestCase):
             {"code": "binary_identity_missing_baseline", "path": "codex"}, report["findings"]
         )
 
+    @needs_installed_host
     def test_monitor_records_managed_version_change_without_failing(self) -> None:
         monitor = load_monitor()
         identity = {
@@ -315,6 +324,7 @@ class HealthTests(unittest.TestCase):
         )
         return {item["code"] for item in report["findings"]}, report
 
+    @needs_installed_host
     def test_six_hour_backlog_alone_is_telemetry_and_not_a_failure(self) -> None:
         monitor = load_monitor()
         codes, report = self.queue_gate_codes(monitor, candidate_count=1, max_age=6.0)
@@ -347,11 +357,13 @@ class HealthTests(unittest.TestCase):
         just_over, _ = self.queue_gate_codes(monitor, candidate_count=1, max_age=24.0001)
         self.assertIn("stale_contract_age", just_over)
 
+    @needs_installed_host
     def test_a_single_ancient_contract_fails_the_gate_on_age_alone(self) -> None:
         monitor = load_monitor()
         codes, _ = self.queue_gate_codes(monitor, candidate_count=1, max_age=400.0)
         self.assertEqual(codes, {"stale_contract_age"})
 
+    @needs_installed_host
     def test_backlog_gate_reads_only_reconciler_eligibility(self) -> None:
         """Protected pending-external work never reaches the gate.
 

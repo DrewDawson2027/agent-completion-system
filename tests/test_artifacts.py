@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ArtifactTests(unittest.TestCase):
+    @unittest.skipUnless((Path.home() / ".agent-completion" / "runtime" / "src").is_dir(), "host integration: needs installed runtime")
     def test_installed_cli_entrypoint_isolated_from_cwd_and_pythonpath_shadowing(self) -> None:
         wrapper = ROOT / "runtime/agent-completion-cli.py"
         source = wrapper.read_text(encoding="utf-8")
